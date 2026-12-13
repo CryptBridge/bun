@@ -45,10 +45,10 @@ await db.update(users).set({ ssn: encryptLaravel(key, "987-65-4321") });
 ## Installation
 
 ```bash
-bun add cryptbridge     # or: npm install cryptbridge
+npm install cryptbridge     # or: bun add cryptbridge
 ```
 
-The package is ESM only and needs Bun ≥ 1.0 or Node ≥ 18.
+The package is ESM only and needs Node ≥ 18 or Bun ≥ 1.0.
 
 ## Quick usage
 
@@ -58,10 +58,10 @@ import { decryptLaravel, encryptLaravel, parseAppKey } from "cryptbridge";
 // The APP_KEY from your Laravel .env, "base64:" prefix and all
 const key = parseAppKey(process.env.APP_KEY);
 
-// Bun ➜ Laravel: Crypt::decryptString($blob)
-const blob = encryptLaravel(key, "Hello from Bun!");
+// Node/Bun ➜ Laravel: Crypt::decryptString($blob)
+const blob = encryptLaravel(key, "Hello from Node!");
 
-// Laravel ➜ Bun: $blob = Crypt::encryptString('...')
+// Laravel ➜ Node/Bun: $blob = Crypt::encryptString('...')
 const plain = decryptLaravel(key, blob);
 ```
 
@@ -69,7 +69,7 @@ const plain = decryptLaravel(key, blob);
 
 Laravel has two formats that look identical from outside. Use the matching function:
 
-| Written in PHP with | Read in Bun with |
+| Written in PHP with | Read in Node or Bun with |
 |---|---|
 | `Crypt::encryptString($s)` | `decryptLaravel(key, blob)` |
 | `Crypt::encrypt($value)`, `encrypt($value)` | `decryptLaravelSerialized(key, blob)` |
