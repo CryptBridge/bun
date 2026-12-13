@@ -1,6 +1,6 @@
 {
   "name": "cryptbridge",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Read and write Laravel encrypted data (Crypt facade, encrypted casts) from Node.js and Bun. Two-way, typed, tested against illuminate/encryption.",
   "type": "module",
   "module": "dist/index.js",
