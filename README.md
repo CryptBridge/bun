@@ -4,9 +4,36 @@
 
 # CryptBridge
 
-**The AES-256-CBC bridge for Laravel ⇄ Bun**
+[![npm](https://img.shields.io/npm/v/cryptbridge)](https://www.npmjs.com/package/cryptbridge)
+[![Test](https://github.com/CryptBridge/bun/actions/workflows/test.yml/badge.svg)](https://github.com/CryptBridge/bun/actions/workflows/test.yml)
+[![bundle size](https://img.shields.io/bundlephobia/minzip/cryptbridge)](https://bundlephobia.com/package/cryptbridge)
+[![license](https://img.shields.io/npm/l/cryptbridge)](LICENSE)
 
-Read and write, from Bun or Node, the same encrypted strings as Laravel's `Crypt` facade, with no change to your PHP code.
+**Share encrypted data between Laravel and Node/Bun.**
+
+When you pair a Laravel backend with Node workers, Bun edge functions or TypeScript microservices, sharing a database is easy until you hit encrypted data. Laravel stores sensitive values, such as `encrypted` model casts and `Crypt::encryptString()` columns, in its own encrypted format.
+
+CryptBridge lets your JavaScript and TypeScript services encrypt and decrypt those payloads with nothing but your `APP_KEY`, without calling back into PHP.
+
+### Why CryptBridge?
+
+- **Polyglot stacks:** read Laravel's `encrypted` casts from Node or Bun workers, edge functions and WebSocket servers, and write values Laravel can read back.
+- **Strict parity:** tested in CI against Laravel's own `illuminate/encryption`. If Laravel rejects a tampered payload, CryptBridge rejects it too.
+- **Small:** built on Node's `crypto`, with a single dependency (`php-serialize`, for `Crypt::encrypt()` payloads).
+- **Typed:** written in TypeScript, ships its own types.
+
+```php
+// Laravel: an `encrypted` cast, or Crypt::encryptString('123-45-6789')
+$user->ssn = '123-45-6789';
+$user->save();
+```
+
+```ts
+// Node or Bun: the same column
+import { decryptLaravel, parseAppKey } from "cryptbridge";
+
+const ssn = decryptLaravel(parseAppKey(process.env.APP_KEY), row.ssn); // "123-45-6789"
+```
 
 ## Installation
 
