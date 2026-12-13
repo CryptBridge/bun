@@ -4,13 +4,13 @@
 
 # CryptBridge
 
-CryptBridge lets Node and Bun services natively read and write Laravel's encrypted data. 
+CryptBridge lets encrypted data between Node/Bun be interoperatble with Laravel natively. 
+
+🔓 Read Laravel’s encrypted database casts natively in JS.  
+🔒 Write encrypted payloads from JS that Laravel can decrypt.  
+⚡ Strict Parity: 100% tested against Laravel’s native encryption.
 
 By using your existing `APP_KEY`, it provides full encryption interoperability between JavaScript and PHP. You can decrypt Laravel's database casts and queues in Node/Bun, and encrypt new payloads that Laravel can natively read, without relying on PHP callbacks.
-
-- **Read:** Decrypt Laravel payloads natively in Node/Bun.
-- **Write:** Encrypt JavaScript data into Laravel's exact format.
-- **Strict Parity:** 100% tested against Laravel's native `illuminate/encryption`.
 
 ## Install
 
