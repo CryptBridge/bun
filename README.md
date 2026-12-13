@@ -83,23 +83,14 @@ if (result) console.log(result.value); // string, number, boolean, null, array o
 
 ## API
 
-### `parseAppKey(appKey: string | undefined): Buffer`
+```ts
+parseAppKey(appKey)                  // APP_KEY, with or without "base64:" → 32-byte key
+encryptLaravel(key, plaintext)       // → Crypt::encryptString() payload
+decryptLaravel(key, blob)            // ← Crypt::encryptString(); string, or null if invalid
+decryptLaravelSerialized(key, blob)  // ← Crypt::encrypt(); { value }, or null if invalid
+```
 
-Decodes `APP_KEY`, with or without `base64:`. Throws if it is missing or not 32 bytes.
-
-### `encryptLaravel(key: Buffer, plaintext: string): string`
-
-Returns a `Crypt::encryptString()` payload. A fresh random IV is used each time.
-
-### `decryptLaravel(key: Buffer, blob: string): string | null`
-
-Returns the plaintext exactly as encrypted, or `null` if the payload is malformed, tampered with or encrypted with another key.
-
-### `decryptLaravelSerialized(key: Buffer, blob: string): { value: unknown } | null`
-
-Like `decryptLaravel`, then PHP-unserializes. The wrapper keeps a stored `null` distinct from failure.
-
-All four throw on a key of the wrong size; a bad payload never throws.
+A wrong-sized key throws; a bad payload returns `null`.
 
 ## Security
 
