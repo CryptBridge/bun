@@ -1,31 +1,44 @@
 name: Test
-on: [push, pull_request]
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
 
 jobs:
   bun-php:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v1
-        with: 
+
+      - uses: oven-sh/setup-bun@v2
+        with:
           bun-version: latest
-      
-      - name: Setup PHP
-        uses: shivammathur/setup-php@v2
-        with: 
+
+      - uses: shivammathur/setup-php@v2
+        with:
           php-version: "8.3"
           tools: composer
-      
-      - name: Install PHP dependencies
-        run: composer install --working-dir=php-interop --no-interaction --no-progress
-      
-      - name: Install Bun dependencies
-        run: bun install
-      
-      - name: Generate test vectors
-        run: php php-interop/test-vectors.php
-      
-      - name: Run tests
-        run: bun test
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - run: composer install --working-dir=php-interop --no-interaction --no-progress
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+
+      # Committed vectors first, then freshly generated ones.
+      - run: bun test
+        env:
+          REQUIRE_PHP: "1"
+      - run: php php-interop/test-vectors.php
+      - run: bun test
+        env:
+          REQUIRE_PHP: "1"
+
+      - run: bun run build
+      - name: Check the built package loads in Node
+        run: node -e "import('./dist/index.js').then(m => m.encryptLaravel(Buffer.alloc(32), 'ok'))"

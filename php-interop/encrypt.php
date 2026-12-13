@@ -2,14 +2,15 @@
 <?php
 require __DIR__.'/vendor/autoload.php';
 
-// Usage: php encrypt.php <base64_key> <plaintext>
+// Usage: php encrypt.php <base64_key> <plaintext> [--serialize]
+// With --serialize, <plaintext> is JSON and is passed to encrypt() instead of encryptString().
 if ($argc < 3) {
-  echo "Usage: php encrypt.php <base64_key> <plaintext>\n";
+  fwrite(STDERR, "Usage: php encrypt.php <base64_key> <plaintext> [--serialize]\n");
   exit(1);
 }
 
-$key = base64_decode($argv[1], true);
-$plain = $argv[2];
+$enc = new Illuminate\Encryption\Encrypter(base64_decode($argv[1], true), 'AES-256-CBC');
 
-$enc = new Illuminate\Encryption\Encrypter($key, 'AES-256-CBC');
-echo $enc->encryptString($plain);
+echo ($argv[3] ?? '') === '--serialize'
+  ? $enc->encrypt(json_decode($argv[2], true, 512, JSON_THROW_ON_ERROR))
+  : $enc->encryptString($argv[2]);

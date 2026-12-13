@@ -4,7 +4,7 @@ require __DIR__.'/vendor/autoload.php';
 
 // Usage: php decrypt.php <base64_key> <encrypted_blob>
 if ($argc < 3) {
-  echo "Usage: php decrypt.php <base64_key> <encrypted_blob>\n";
+  fwrite(STDERR, "Usage: php decrypt.php <base64_key> <encrypted_blob>\n");
   exit(1);
 }
 

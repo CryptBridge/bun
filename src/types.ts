@@ -1,5 +1,5 @@
 /**
- * Type definitions for the Laravel Bun Crypto library
+ * Type definitions for CryptBridge
  */
 
 /**

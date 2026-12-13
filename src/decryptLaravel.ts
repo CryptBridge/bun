@@ -1,97 +1,83 @@
-import * as crypto from "crypto"; 
-import { Base64 } from "js-base64";
-import * as phpSerialize from "php-serialize";
+import * as crypto from "crypto";
+import { unserialize } from "php-serialize";
+import { assertKey } from "./key.js";
 import type { EncryptedPayload } from "./types.js";
 
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+const MAC_HEX = /^[0-9a-f]{64}$/;
+
+/** Verify and decrypt a payload. Returns the raw plaintext bytes, or null. */
+function open(key: Buffer | Uint8Array, blob: string): Buffer | null {
+  assertKey(key);
+  if (typeof blob !== "string" || !BASE64.test(blob)) return null;
+
+  try {
+    const payload = JSON.parse(
+      Buffer.from(blob, "base64").toString("utf8"),
+    ) as Partial<EncryptedPayload> | null;
+
+    const iv = payload?.iv;
+    const value = payload?.value;
+    const mac = payload?.mac;
+    if (typeof iv !== "string" || typeof value !== "string") return null;
+    if (typeof mac !== "string" || !MAC_HEX.test(mac)) return null;
+    // A tag belongs to AEAD ciphers only; Laravel rejects it for CBC.
+    if (payload?.tag) return null;
+
+    // Laravel signs the base64 *strings*, not the decoded bytes.
+    const expected = crypto.createHmac("sha256", key).update(iv + value, "utf8").digest();
+    if (!crypto.timingSafeEqual(expected, Buffer.from(mac, "hex"))) return null;
+
+    const decipher = crypto.createDecipheriv("aes-256-cbc", key, Buffer.from(iv, "base64"));
+    return Buffer.concat([decipher.update(Buffer.from(value, "base64")), decipher.final()]);
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Decrypts Laravel Crypt::encryptString() payload securely
- * 
- * This function verifies the HMAC-SHA256 message authentication code using timing-safe comparison
- * before attempting decryption, providing protection against tampering.
+ * Decrypt a `Crypt::encryptString()` payload, like `Crypt::decryptString()`.
  *
- * @param keyBuffer - 32-byte Buffer, decoded from Laravel's base64 APP_KEY
- * @param encryptedString - The base64 encrypted string from Laravel
- * @returns Decrypted value or null if verification fails
- * 
+ * The MAC is checked in constant time before anything is decrypted, and the
+ * plaintext is returned exactly as it was encrypted.
+ *
+ * @param key - 32-byte key, see {@link parseAppKey}
+ * @param blob - the base64 payload produced by Laravel
+ * @returns the plaintext, or `null` if the payload is malformed, tampered with
+ *          or was encrypted with another key
+ * @throws if the key is not 32 bytes
+ *
  * @example
  * ```typescript
- * import { decryptLaravel } from 'laravel-bun-crypto';
- * 
- * // Get your Laravel APP_KEY (remove 'base64:' prefix if present)
- * const key = Buffer.from(process.env.APP_KEY.replace('base64:', ''), 'base64');
- * 
- * // Decrypt data from Laravel
- * const decrypted = decryptLaravel(key, encryptedString);
- * if (decrypted === null) {
- *   console.error('Decryption failed or MAC verification failed');
- * } else {
- *   console.log('Decrypted:', decrypted);
- * }
+ * import { decryptLaravel, parseAppKey } from "cryptbridge";
+ *
+ * const plain = decryptLaravel(parseAppKey(process.env.APP_KEY), blob);
  * ```
  */
-export function decryptLaravel(keyBuffer: Buffer | Uint8Array, encryptedString: string): string | null {
-    if (!encryptedString) return null;
+export function decryptLaravel(key: Buffer | Uint8Array, blob: string): string | null {
+  return open(key, blob)?.toString("utf8") ?? null;
+}
 
-    if (keyBuffer.length !== 32) {
-      throw new Error("Laravel encryption key must be exactly 32 bytes (256 bits)");
-    }
+/**
+ * Decrypt a `Crypt::encrypt()` / `encrypt()` payload, like `Crypt::decrypt()`:
+ * the plaintext is PHP-serialized and gets unserialized here.
+ *
+ * The result is wrapped so that a stored `null` or `false` can be told apart
+ * from a failed decryption.
+ *
+ * @returns `{ value }`, or `null` if decryption or unserialization fails
+ * @throws if the key is not 32 bytes
+ */
+export function decryptLaravelSerialized(
+  key: Buffer | Uint8Array,
+  blob: string,
+): { value: unknown } | null {
+  const plain = open(key, blob);
+  if (plain === null) return null;
 
-    try {
-        // Parse the encrypted data
-        const decoded = Base64.decode(encryptedString);
-        const payload = JSON.parse(decoded) as EncryptedPayload;
-
-        // Components as they appear in the JSON
-        const ivStr = payload.iv;      // base64 string
-        const valStr = payload.value;  // base64 string
-        const storedMac = payload.mac;
-
-        // Laravel hashes the **strings** ivStr + valStr
-        const calculatedMac = crypto.createHmac("sha256", keyBuffer)
-            .update(ivStr + valStr, "utf8")
-            .digest("hex");
-
-        // Now decode them for real decryption
-        const iv = Buffer.from(ivStr, "base64");
-        const value = Buffer.from(valStr, "base64");
-
-        // Verify MAC using constant time comparison
-        const expectedMacBuffer = Buffer.from(storedMac, 'hex');
-        const calculatedMacBuffer = Buffer.from(calculatedMac, 'hex');
-        
-        if (expectedMacBuffer.length !== calculatedMacBuffer.length || 
-            !crypto.timingSafeEqual(expectedMacBuffer, calculatedMacBuffer)) {
-            return null;
-        }
-
-        // Decrypt
-        const decipher = crypto.createDecipheriv("aes-256-cbc", keyBuffer, iv);
-        let decrypted = decipher.update(value);
-        decrypted = Buffer.concat([decrypted, decipher.final()]);
-        
-        // Convert to string
-        const decryptedStr = decrypted.toString('utf8');
-
-        try {
-            // Try to unserialize as PHP often serializes data before encryption
-            const unserialized = phpSerialize.unserialize(decryptedStr) as unknown;
-            
-            // Check if it's null/false from unserialization or actually the intended value
-            if (unserialized !== null && unserialized !== false) {
-                return String(unserialized);
-            } else if (decryptedStr === 'b:0;' || decryptedStr === 'N;') {
-                // Handle cases where PHP serialized false or null
-                return String(unserialized);
-            }
-            
-            // If unserialize returns null/false but the string wasn't 'N;' or 'b:0;'
-            // it might be a raw string that happens to look like serialized data
-            return decryptedStr;
-        } catch (error) {
-            // If unserialization fails, return the raw string
-            return decryptedStr;
-        }
-    } catch (err) {
-        return null;
-    }
+  try {
+    return { value: unserialize(plain.toString("utf8")) as unknown };
+  } catch {
+    return null;
+  }
 }
