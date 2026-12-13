@@ -4,7 +4,7 @@
 
 # CryptBridge
 
-CryptBridge lets encrypted data between Node/Bun be interoperatble with Laravel natively. 
+CryptBridge allows encrypted data interoperatbility between Node/Bun and Laravel natively.
 
 🔓 Read Laravel’s encrypted database casts natively in JS.  
 🔒 Write encrypted payloads from JS that Laravel can decrypt.  
