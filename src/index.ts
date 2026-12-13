@@ -1,12 +1,11 @@
 /**
- * Laravel Bun Crypto
- * AES-256-CBC + HMAC helpers for seamless encryption interchange between Laravel and Bun/TypeScript
- * 
- * @module laravel-bun-crypto
+ * CryptBridge: AES-256-CBC + HMAC helpers to exchange encrypted strings between
+ * Laravel and Bun / TypeScript.
+ *
+ * @module cryptbridge
  */
 
-export { encryptLaravel } from './encryptLaravel.js';
-export { decryptLaravel } from './decryptLaravel.js';
-
-// Export type definitions
-export type { EncryptedPayload } from './types.js';
+export { encryptLaravel } from "./encryptLaravel.js";
+export { decryptLaravel, decryptLaravelSerialized } from "./decryptLaravel.js";
+export { parseAppKey } from "./key.js";
+export type { EncryptedPayload } from "./types.js";

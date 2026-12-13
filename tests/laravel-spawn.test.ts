@@ -1,99 +1,47 @@
-import { describe, expect, it, test } from "bun:test";
-import { encryptLaravel, decryptLaravel } from "../src/index.js";
+import { describe, expect, test } from "bun:test";
 import { spawnSync } from "child_process";
 import * as crypto from "crypto";
+import { existsSync } from "fs";
+import { fileURLToPath } from "url";
+import { decryptLaravel, decryptLaravelSerialized, encryptLaravel } from "../src/index.js";
 
 /**
- * This test verifies compatibility with Laravel's encryption system
- * by directly spawning PHP processes to encrypt and decrypt data
- * 
- * To run this test properly:
- * 1. First go to php-interop directory
- * 2. Run `composer install` to install illuminate/encryption
- * 3. Run this test with `bun test`
+ * Live round trips through Laravel's Encrypter. Needs PHP and
+ * `composer install --working-dir=php-interop`; skipped otherwise, unless
+ * REQUIRE_PHP is set (as in CI), in which case a missing setup is a failure.
  */
+const phpDir = fileURLToPath(new URL("../php-interop/", import.meta.url));
+const php = Bun.which("php");
+const ready = php !== null && existsSync(`${phpDir}vendor/autoload.php`);
 
-const phpPath = Bun.which("php") ?? "php";           // find PHP binary
-const phpDir = new URL("../php-interop/", import.meta.url).pathname;
-const encPHP = `${phpDir}encrypt.php`;
-const decPHP = `${phpDir}decrypt.php`;
+test.if(Boolean(process.env.REQUIRE_PHP))("PHP interop is set up", () => {
+  expect(ready).toBe(true);
+});
 
-// Check if PHP and interop files exist
-const phpExists = (() => {
-  try {
-    const result = spawnSync(phpPath, ["--version"], { encoding: "utf8" });
-    return result.status === 0;
-  } catch (e) {
-    return false;
-  }
-})();
-
-const interopFilesExist = (() => {
-  try {
-    const phpEncrypt = Bun.file(encPHP);
-    const phpDecrypt = Bun.file(decPHP);
-    return phpEncrypt.size > 0 && phpDecrypt.size > 0;
-  } catch (e) {
-    return false;
-  }
-})();
-
-function phpExec(cmd: string, ...args: string[]): string {
-  const res = spawnSync(phpPath, [cmd, ...args], { encoding: "utf8" });
-  if (res.status !== 0) throw new Error(res.stderr || "PHP error");
-  return res.stdout.trim();
+function run(script: string, ...args: string[]): string {
+  const res = spawnSync(php!, [`${phpDir}${script}`, ...args], { encoding: "utf8" });
+  if (res.status !== 0) throw new Error(res.stderr || res.stdout || "PHP error");
+  return res.stdout;
 }
 
-describe("Laravel PHP Interoperability", () => {
-  it("should have PHP and interoperability files available", () => {
-    if (!phpExists) {
-      console.warn("\nPHP not found in PATH. Skipping Laravel spawn tests.");
-    }
-    
-    if (!interopFilesExist) {
-      console.warn(
-        "\nLaravel interoperability files not found. To set them up:\n" +
-        "1. cd php-interop\n" +
-        "2. composer install\n"
-      );
-    }
-    
-    // This is not a hard failure since it might be run in environments
-    // without PHP, but we'll indicate it was skipped
-    if (!phpExists || !interopFilesExist) {
-      console.log("Skipping Laravel PHP spawn tests");
-    }
+describe.skipIf(!ready)("Laravel PHP interoperability", () => {
+  const key = crypto.randomBytes(32);
+  const keyB64 = key.toString("base64");
+
+  test.each([
+    ["text", "hello from Bun ↔ PHP"],
+    ["empty", ""],
+    ["unicode", "¡Hola! こんにちは 😊 مرحبا"],
+    ["PHP-looking text", "i:5;"],
+    ["multi-line", "  padded\n\ttext  \n"],
+  ])("%s, both directions", (_, plain) => {
+    expect(run("decrypt.php", keyB64, encryptLaravel(key, plain))).toBe(plain);
+    expect(decryptLaravel(key, run("encrypt.php", keyB64, plain))).toBe(plain);
   });
 
-  // Only run these tests if PHP is available and interop files exist
-  if (phpExists && interopFilesExist) {
-    const key = crypto.randomBytes(32);
-    const keyB64 = Buffer.from(key).toString("base64");
-    
-    test("Bun → Laravel → Bun", () => {
-      const plain = "hello from Bun ↔ PHP";
-      const blob = encryptLaravel(key, plain);
-      const phpPlain = phpExec(decPHP, keyB64, blob);
-      expect(phpPlain).toBe(plain);
-      expect(decryptLaravel(key, blob)).toBe(plain);
-    });
-    
-    test("Laravel → Bun → Laravel", () => {
-      const plain = "hello from PHP ↔ Bun";
-      const blob = phpExec(encPHP, keyB64, plain);
-      expect(decryptLaravel(key, blob)).toBe(plain);
-      const phpPlain = phpExec(decPHP, keyB64, blob);
-      expect(phpPlain).toBe(plain);
-    });
-    
-    test("Unicode handling across platforms", () => {
-      const plain = "¡Hola! こんにちは 😊 مرحبا";
-      const blob = phpExec(encPHP, keyB64, plain);
-      expect(decryptLaravel(key, blob)).toBe(plain);
-      
-      const bunBlob = encryptLaravel(key, plain);
-      const phpPlain = phpExec(decPHP, keyB64, bunBlob);
-      expect(phpPlain).toBe(plain);
-    });
-  }
+  test("encrypt() payloads are unserialized", () => {
+    const value = { id: 7, tags: ["a", "b"], active: false, note: null };
+    const blob = run("encrypt.php", keyB64, JSON.stringify(value), "--serialize");
+    expect(decryptLaravelSerialized(key, blob)).toEqual({ value });
+  });
 });

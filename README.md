@@ -1,140 +1,93 @@
 <div align="center">
-  <img src="assets/cryptbridge_logo.jpg" alt="CryptBridge Logo" width="200"/>
+  <img src="https://raw.githubusercontent.com/cryptbridge/bun/main/assets/cryptbridge_logo.jpg" alt="CryptBridge Logo" width="200"/>
 </div>
 
 # CryptBridge
 
 **The AES-256-CBC bridge for Laravel ⇄ Bun**
 
-CryptBridge lets your polyglot stack services in Bun read and write encrypted blobs compatible with Laravel's Crypt::encryptString(), so every runtime shares data securely with zero changes to your PHP code.
-
-## Problem Statement
-
-Modern stacks often pair a **Laravel** application (PHP) with high-performance micro-services or edge functions written in **Bun / TypeScript**.  
-
-Out of the box, Laravel stores sensitive values (DB columns, cookies, queued payloads) with its own `Crypt::encryptString()` format:
-
-* AES-256-CBC encryption (OpenSSL)  
-* 16-byte random IV, base64-encoded  
-* HMAC-SHA-256 over **`base64(iv)+base64(ciphertext)`**  
-* JSON wrapper → base64
-
-A Bun service that must **read** or **produce** the same blobs has two bad options today:
-
-1. **Disable encryption** or duplicate data → security / consistency risk.  
-2. Re-implement the spec ad hoc, with subtle chances to get the MAC or padding wrong.
-
-> **Goal:** drop-in helpers that make encryption / decryption *identical* to Laravel, with no full Laravel install and no crypto guess-work.
-
-## Features
-
-|                            | ✔️ |
-|----------------------------|---|
-| Encrypt UTF-8 strings in Bun so **Laravel can decrypt** | ✔️ |
-| Decrypt blobs produced by **Laravel's `Crypt` facade`** | ✔️ |
-| Same payload layout: AES-256-CBC + HMAC + JSON + base64 | ✔️ |
-| Timing-safe MAC verification                           | ✔️ |
-| Zero Laravel install required for consumers            | ✔️ |
-| Lightweight cross-tests (dev-dependency only: `illuminate/encryption`) | ✔️ |
+Read and write, from Bun or Node, the same encrypted strings as Laravel's `Crypt` facade, with no change to your PHP code.
 
 ## Installation
 
 ```bash
-bun add cryptbridge                   # library
-bun add -d js-base64 @types/node     # peer deps
+bun add cryptbridge     # or: npm install cryptbridge
 ```
 
-## Quick Usage
+The package is ESM only and needs Bun ≥ 1.0 or Node ≥ 18.
+
+## Quick usage
 
 ```ts
-import { encryptLaravel, decryptLaravel } from "cryptbridge";
-import * as crypto from "crypto";
+import { decryptLaravel, encryptLaravel, parseAppKey } from "cryptbridge";
 
-// 32-byte key — same value as your Laravel APP_KEY (strip "base64:")
-const key = Buffer.from(process.env.APP_KEY!.replace("base64:", ""), "base64");
+// The APP_KEY from your Laravel .env, "base64:" prefix and all
+const key = parseAppKey(process.env.APP_KEY);
 
-// Bun ➜ Laravel
+// Bun ➜ Laravel: Crypt::decryptString($blob)
 const blob = encryptLaravel(key, "Hello from Bun!");
-// store blob in DB or send via HTTP
 
-// Laravel ➜ Bun
+// Laravel ➜ Bun: $blob = Crypt::encryptString('...')
 const plain = decryptLaravel(key, blob);
-console.log(plain); // → Hello from Bun!
+```
+
+## `encryptString()` or `encrypt()`?
+
+Laravel has two formats that look identical from outside. Use the matching function:
+
+| Written in PHP with | Read in Bun with |
+|---|---|
+| `Crypt::encryptString($s)` | `decryptLaravel(key, blob)` |
+| `Crypt::encrypt($value)`, `encrypt($value)` | `decryptLaravelSerialized(key, blob)` |
+
+`encryptLaravel` writes the `encryptString()` format. Eloquent `encrypted` casts use it too (`encrypted:array` and `encrypted:object` hold JSON, so `JSON.parse` the result).
+
+```ts
+const result = decryptLaravelSerialized(key, blob);
+if (result) console.log(result.value); // string, number, boolean, null, array or object
 ```
 
 ## API
 
+### `parseAppKey(appKey: string | undefined): Buffer`
+
+Decodes `APP_KEY`, with or without `base64:`. Throws if it is missing or not 32 bytes.
+
 ### `encryptLaravel(key: Buffer, plaintext: string): string`
 
-* `key` – 32-byte buffer (AES-256).  
-* Returns **base64 payload** identical to `Crypt::encryptString()`.
+Returns a `Crypt::encryptString()` payload. A fresh random IV is used each time.
 
 ### `decryptLaravel(key: Buffer, blob: string): string | null`
 
-* Verifies MAC (timing-safe).  
-* Returns plaintext or `null` if tampered / wrong key.
+Returns the plaintext exactly as encrypted, or `null` if the payload is malformed, tampered with or encrypted with another key.
+
+### `decryptLaravelSerialized(key: Buffer, blob: string): { value: unknown } | null`
+
+Like `decryptLaravel`, then PHP-unserializes. The wrapper keeps a stored `null` distinct from failure.
+
+All four throw on a key of the wrong size; a bad payload never throws.
 
 ## Security
 
-CryptBridge implements the same security guarantees as Laravel's encryption:
+* AES-256-CBC with HMAC-SHA256 over `base64(iv) + base64(ciphertext)`, as Laravel does it.
+* The MAC is compared in constant time and checked before decryption.
+* Keep `APP_KEY` on the server. Do not ship it to a browser.
 
-* **CBC + HMAC**: AES-256-CBC with HMAC-SHA256 for authenticated encryption
-* **32-byte key**: Same key format as Laravel's APP_KEY (after removing "base64:" prefix)
-* **IV generated internally**: Fresh 16-byte random IV for each encryption
-* **Timing-safe MAC check**: Constant-time comparison to prevent timing attacks
+## Limits
 
-This provides both confidentiality and integrity for your encrypted data.
+* AES-256-CBC only: no AES-128-CBC and no GCM.
+* One key per call: to read data written with `APP_PREVIOUS_KEYS`, try each key in turn.
 
-## PHP Interoperability Testing
-
-CryptBridge includes a comprehensive test suite to verify compatibility with Laravel's encryption.
-
-### Setup PHP Tests
+## Development
 
 ```bash
-# One-time setup
-cd php-interop && composer install && cd ..
+bun install
+composer install --working-dir=php-interop   # for the live PHP tests
+bun test                                     # PHP tests are skipped without PHP
+bun run typecheck
+php php-interop/test-vectors.php             # regenerate tests/laravel_vectors.json
 ```
-
-### Testing Methods
-
-The library provides two complementary testing approaches:
-
-1. **JSON Vector Testing**: Pre-generated test vectors with various input types
-   ```bash
-   # Generate test vectors
-   php php-interop/test-vectors.php
-   ```
-
-2. **Direct PHP Process Testing**: Real-time cross-language verification 
-   ```bash
-   # Uses encrypt.php and decrypt.php to spawn PHP processes
-   # This is automatically included in 'bun test'
-   ```
-
-Run the complete test suite with:
-```bash
-bun test
-```
-
-All tests use only the stand-alone `illuminate/encryption` component (≈ 0.4 MB), so no full Laravel framework is needed.
-
-## CI Integration
-
-CryptBridge includes GitHub Actions workflow configuration in `.github/workflows/test.yml` for automatic testing of cross-language compatibility on each commit.
-
-## Road-map
-
-* Optional GCM mode (simpler payload, built-in tag)  
-* Browser-side decrypt variant (WebCrypto) for JS clients  
-* CLI utility for one-off encrypt / decrypt
-
-## Contributing
-
-1. Fork → feature branch → PR
-2. Run `bun test` to verify your changes
-3. For PHP interoperability changes, verify with `cd php-interop && composer install && cd .. && bun test`
 
 ## License
 
-MIT — see `LICENSE`.
+MIT, see `LICENSE`.
